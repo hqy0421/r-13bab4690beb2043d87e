@@ -34,6 +34,7 @@ from app.db.base import Base  # noqa: E402
 from app.db.session import engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services.http_client import set_transport, stop_client  # noqa: E402
+from app.services.scheduler import scheduler as engine_scheduler  # noqa: E402
 
 PASSWORD = "correct-horse-battery"
 DEMO_BASE = "http://localhost:8000"
@@ -44,6 +45,9 @@ async def fresh_state() -> Iterator[None]:
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     reset_rate_limits()
+    # Monitor ids restart at 1 with the recreated schema; give the global
+    # scheduler clean fencing/stats/backlog state to match.
+    engine_scheduler._reset_state()
     # Every check in the suite is served by the app under test.
     await stop_client()
     set_transport(httpx.ASGITransport(app=app))

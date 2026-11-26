@@ -152,6 +152,18 @@ Three details matter more than the loop itself:
 3. **Jitter.** Up to ±10 % of the interval (capped at 15 s). Monitors created together would
    otherwise stay in lockstep forever and hit their targets as a spike.
 
+Slow targets add a fourth concern: claims can pile up as tasks waiting for the semaphore and
+as candidates waiting for a worker. Both backlogs are bounded by configuration budgets
+(`SCHEDULER_TASK_BUDGET`, `SCHEDULER_CANDIDATE_BUDGET`, plus an optional combined
+`SCHEDULER_BACKLOG_BUDGET`), and claiming is sized to the free capacity, so the number of
+waiting tasks never grows without limit. An observation that cannot start within its valid
+execution deadline (`SCHEDULER_EXECUTION_DEADLINE_SECONDS`) releases its queue/task/claim
+occupancy and is rescheduled due for the next round — it writes no `MonitorCheck` and does not
+increment the failure counter, because the target was never actually checked. A monotonic
+per-monitor token fences every observation: a stale or superseded round cannot run its HTTP
+call or overwrite newer state, while the newest valid observation still runs to completion, so
+after an outage recovery its successful check resolves the open incident.
+
 Database work runs in worker threads so the loop keeps ticking while it waits; alerts are
 sent after the write, so a slow webhook delays an alert, never the next check.
 
@@ -246,6 +258,10 @@ Backend (`backend/.env`) — the full list with comments is in [`.env.example`](
 | `SCHEDULER_ENABLED` | `true` | run the scheduler in this process |
 | `SCHEDULER_TICK_SECONDS` | `1` | how often due monitors are looked for |
 | `MAX_CONCURRENT_CHECKS` | `20` | checks in flight at once |
+| `SCHEDULER_TASK_BUDGET` | `0` (auto) | cap on waiting/running execution tasks; `0` = concurrency × 4 |
+| `SCHEDULER_CANDIDATE_BUDGET` | `0` (auto) | cap on the candidate queue; `0` = task budget × 2 |
+| `SCHEDULER_BACKLOG_BUDGET` | `0` (auto) | optional combined cap on tasks + queued candidates |
+| `SCHEDULER_EXECUTION_DEADLINE_SECONDS` | `90` | max age of a claim that may still start executing |
 | `MAX_CHECK_TIMEOUT_SECONDS` | `30` | ceiling on any monitor's timeout |
 | `DEFAULT_FAILURE_THRESHOLD` | `3` | consecutive failures before an incident |
 | `DEFAULT_DEGRADED_MS` | `1500` | slower than this counts as degraded |
